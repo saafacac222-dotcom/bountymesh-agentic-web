@@ -13,10 +13,10 @@
   - `roi_strategist` (read-only specialist): computes deterministic risk-adjusted Expected Value (`prizeUsd × winProbability / effortHours`), weekly hour capacity, and deadline collisions.
   - `submission_auditor` (least-privilege irreversible gatekeeper): sole agent permitted to invoke `website_lock_submission_plan` and `website_withdraw_submission_plan`, each gated by a custom visitor confirmation modal and optimistic `expectedVersion` check.
 - **Zero-Key Live Workbench + Pluggable BYOK Runtime**:
-  - Works immediately with **zero API key** via the interactive catalog, EV/ROI calculator, 1-click Zero-Key Guided Multi-Agent Preview, live SVG Agent Mesh Graph, sanitized Execution Trace Log, Manifest Self-Audit, and Consent-Gated Cross-Site Peer Inspector.
+  - Works immediately with **zero API key** via the interactive catalog, **opt-in Live GitHub Bounties CORS feed** (`https://api.github.com/search/issues`, `credentials: "omit"`, never auto-fetched on load, never invents dollar figures for unpriced issues), EV/ROI calculator, 1-click Zero-Key Guided Multi-Agent Preview, live SVG Agent Mesh Graph, sanitized Execution Trace Log, Manifest Self-Audit, and Consent-Gated Cross-Site Peer Inspector.
   - Runs live LLM inference in `#assistant` via the official unmodified reference browser runtime (`runtime/`) with hosted **Mozilla Otari** (`https://api.otari.ai/api/v1`, `alibaba/qwen3.8-flash`), **OpenRouter**, **OpenAI**, **Gemini**, **Anthropic**, or any CORS-enabled OpenAI-compatible router.
-- **Private Context (`sly_data`) Isolation**:
-  - Locking a plan writes the full FIPS 180-4 SHA-256 receipt seal to `sly_data.plan_receipt_seal`, stripped from the LLM tool receipt and returned only to the visitor via `allow.to_upstream: { sly_data: ["plan_receipt_seal"] }`. Private context is deny-by-default across all partner hops.
+- **Web Crypto ECDSA P-256 Signed Receipts + 1-Byte Tamper Detection & `sly_data` Isolation**:
+  - Locking a plan generates both a synchronous FIPS 180-4 SHA-256 seal (written to `sly_data.plan_receipt_seal`, stripped from the LLM tool receipt and returned privately via `allow.to_upstream`) and a browser-local **non-extractable Web Crypto ECDSA P-256 (`SHA-256`) signature** with RFC 7638 JWK thumbprint. Visitors can export the signed JSON envelope and run an in-browser **Flip 1 Byte (Tamper Test)** or paste any signed receipt to verify `VALID — ECDSA P-256 VERIFIED` vs `INVALID — TAMPER DETECTED`. Private context is deny-by-default across all partner hops.
 - **Peer-Callable Action Bridge (`bridge/bridge-actions.js`)**:
   - Any other Open Agentic Website can call `<origin>/bountymesh` and run 3 public read-only actions (`get_bountymesh_state`, `search_opportunities`, `evaluate_roi`, `callerOrigins: ["*"]`) in a hidden frame on BountyMesh's origin.
 
@@ -30,9 +30,28 @@ node ..\..\targets\agentic-web\skills\agentify-website\scripts\serve_site.mjs . 
 
 # 2. Open http://127.0.0.1:8080/ in your browser
 
-# 3. Run the full automated verification suite (syntax, build --check, unit tests, CORS, check_partner, Stage 1 Chrome conformance)
+# 3. Run the full automated verification suite (syntax, build --check, 11 Node tests, CORS, check_partner, Stage 1 Chrome conformance)
 node verify_spec.mjs
 ```
+
+### Live-Model `P2 page.model` Verification (Optional, Requires Visitor's Own Key)
+
+CI runs `--scripted-only` because automated runners hold no personal API keys. To confirm `P2 page.model` against a live hosted **Mozilla Otari** model (`alibaba/qwen3.8-flash`) using a low-spending-limit key of your own:
+
+```bash
+# macOS / Linux
+CONFORMANCE_OTARI_API_KEY="otk_your_low_limit_key" \
+  node conformance/check_site.mjs https://saafacac222-dotcom.github.io/bountymesh-agentic-web/
+```
+
+```powershell
+# Windows PowerShell
+$env:CONFORMANCE_OTARI_API_KEY = "otk_your_low_limit_key"
+node ..\..\targets\agentic-web\conformance\check_site.mjs https://saafacac222-dotcom.github.io/bountymesh-agentic-web/
+Remove-Item Env:CONFORMANCE_OTARI_API_KEY
+```
+
+*(Other supported routers use `CONFORMANCE_OPENROUTER_API_KEY`, `CONFORMANCE_OPENAI_API_KEY`, `CONFORMANCE_GEMINI_API_KEY`, etc. The conformance checker sends your key on at most one real model request directly to the router and never passes it into the page.)*
 
 ### Trying Live BYOK Chat Locally
 1. Expand **⚙ AI model settings** in the **Ask BountyMesh** section.
@@ -61,7 +80,7 @@ Before contacting either partner, the browser runtime displays a **Visitor Conse
 | Path | Role |
 |---|---|
 | `index.html`, `styles.css`, `favicon.svg` | Static HTML5 UI, light/dark developer workbench, SVG Agent Mesh Graph, and `#assistant` mount |
-| `js/catalog-data.js`, `js/portfolio-engine.js` | Pure deterministic catalog, EV/ROI math, optimistic versioning, and synchronous SHA-256 sealing |
+| `js/catalog-data.js`, `js/portfolio-engine.js`, `js/receipt-crypto.js`, `js/live-feed.js` | Pure deterministic catalog, EV/ROI math, optimistic versioning, synchronous SHA-256 sealing, Web Crypto ECDSA P-256 signing/1-byte tamper verifier, and opt-in CORS GitHub bounties parser |
 | `js/app.js`, `js/visualizer.js` | Single-source `App.page` controller + live `TraceBus` SVG graph, zero-key demo, manifest self-audit, and consent-gated Peer Inspector |
 | `site-actions.js`, `site.js` | Registers 8 typed `website_*` actions + boots reference runtime with custom irreversible confirmation dialogs |
 | `bountymesh.hocon`, `agent-manifest.json`, `links.json` | Canonical Neuro SAN source, MVP 0.3 manifest, and peer link map |
