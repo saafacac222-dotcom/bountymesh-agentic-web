@@ -6,6 +6,7 @@
   <title>BountyMesh — Open Agentic Bounty &amp; Grant Navigator</title>
   <meta name="description" content="Open Agentic Website (MVP Profile 0.3): multi-agent bounty, grant and hackathon EV strategist running 100% in your browser with BYOK, zero-key deterministic workbench, and consent-gated cross-site federation.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="canonical" href="https://saafacac222-dotcom.github.io/bountymesh-agentic-web/">
   <link rel="agent-manifest" href="./agent-manifest.json">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/app.js"></script>
@@ -26,8 +27,9 @@
         <a href="#workbench">Workbench</a>
         <a href="#observability">Mesh &amp; Inspector</a>
         <a href="#assistant">Live AI Assistant</a>
-        <a href="./agent-manifest.json" target="_blank" rel="noopener">Manifest JSON</a>
-        <button type="button" id="theme-toggle" class="btn-outline-sm">Switch to Dark Mode</button>
+        <a href="./agent-manifest.json" target="_blank" rel="noopener noreferrer">Manifest JSON</a>
+        <a href="https://github.com/saafacac222-dotcom/bountymesh-agentic-web" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button type="button" id="theme-toggle" class="btn-outline-sm" aria-pressed="false">Switch to Dark Mode</button>
       </nav>
     </div>
   </header>
@@ -233,12 +235,14 @@
                   </marker>
                 </defs>
 
+                <!-- Trust boundary labels -->
                 <rect x="14" y="14" width="560" height="332" rx="14" class="zone-local"/>
                 <text x="30" y="38" class="zone-label">CALLER BROWSER SANDBOX (BYOK key &amp; sly_data stay here)</text>
 
                 <rect x="594" y="14" width="252" height="332" rx="14" class="zone-peer"/>
                 <text x="610" y="38" class="zone-label">FEDERATED PEERS (CONSENT GATED)</text>
 
+                <!-- Edges -->
                 <line x1="150" y1="180" x2="225" y2="180" class="mesh-edge" marker-end="url(#arrow)"/>
                 <line x1="395" y1="155" x2="435" y2="95" class="mesh-edge" marker-end="url(#arrow)"/>
                 <line x1="395" y1="205" x2="435" y2="265" class="mesh-edge" marker-end="url(#arrow)"/>
@@ -246,50 +250,58 @@
                 <line x1="395" y1="170" x2="618" y2="120" class="mesh-edge edge-peer" marker-end="url(#arrow)"/>
                 <line x1="395" y1="190" x2="618" y2="255" class="mesh-edge edge-peer" marker-end="url(#arrow)"/>
 
+                <!-- Consent Firewall badge on cross-origin boundary -->
                 <rect x="546" y="156" width="82" height="48" rx="8" class="shield-box"/>
                 <text x="587" y="177" text-anchor="middle" class="shield-text">CONSENT</text>
                 <text x="587" y="193" text-anchor="middle" class="shield-sub">sly_data DENY</text>
 
-                <g class="mesh-node node-visitor" data-mesh-node="visitor" tabindex="0" role="button">
+                <!-- Visitor Node -->
+                <g class="mesh-node node-visitor" data-mesh-node="visitor" tabindex="0" role="button" aria-label="Inspect Visitor Browser node">
                   <rect x="28" y="142" width="122" height="76" rx="10"/>
                   <text x="89" y="174" text-anchor="middle" class="node-title">Visitor</text>
                   <text x="89" y="194" text-anchor="middle" class="node-sub">BYOK + Approvals</text>
                 </g>
 
-                <g class="mesh-node node-front" data-mesh-node="bountymesh_concierge" tabindex="0" role="button">
+                <!-- Front Agent -->
+                <g class="mesh-node node-front" data-mesh-node="bountymesh_concierge" tabindex="0" role="button" aria-label="Inspect bountymesh_concierge front agent node">
                   <rect x="225" y="136" width="170" height="88" rx="12"/>
                   <text x="310" y="166" text-anchor="middle" class="node-title">bountymesh_concierge</text>
                   <text x="310" y="185" text-anchor="middle" class="node-sub">Front Entry Agent</text>
                   <text x="310" y="204" text-anchor="middle" class="node-meta">Reads · Shortlist Writes</text>
                 </g>
 
-                <g class="mesh-node node-spec" data-mesh-node="roi_strategist" tabindex="0" role="button">
+                <!-- Specialist 1: ROI Strategist -->
+                <g class="mesh-node node-spec" data-mesh-node="roi_strategist" tabindex="0" role="button" aria-label="Inspect roi_strategist specialist agent node">
                   <rect x="435" y="56" width="124" height="76" rx="10"/>
                   <text x="497" y="87" text-anchor="middle" class="node-title">roi_strategist</text>
                   <text x="497" y="106" text-anchor="middle" class="node-sub">Read-Only EV Math</text>
                 </g>
 
-                <g class="mesh-node node-audit" data-mesh-node="submission_auditor" tabindex="0" role="button">
+                <!-- Specialist 2: Submission Auditor -->
+                <g class="mesh-node node-audit" data-mesh-node="submission_auditor" tabindex="0" role="button" aria-label="Inspect submission_auditor irreversible gatekeeper node">
                   <rect x="435" y="226" width="124" height="82" rx="10"/>
                   <text x="497" y="256" text-anchor="middle" class="node-title">submission_auditor</text>
                   <text x="497" y="275" text-anchor="middle" class="node-sub">Irreversible Gate</text>
                   <text x="497" y="293" text-anchor="middle" class="node-meta">SHA-256 + Dialog</text>
                 </g>
 
-                <g class="mesh-node node-actions" data-mesh-node="local_actions" tabindex="0" role="button">
+                <!-- Registered Local Actions -->
+                <g class="mesh-node node-actions" data-mesh-node="local_actions" tabindex="0" role="button" aria-label="Inspect registered website site actions node">
                   <rect x="215" y="275" width="190" height="58" rx="10"/>
                   <text x="310" y="300" text-anchor="middle" class="node-title">website_* Site Actions</text>
                   <text x="310" y="319" text-anchor="middle" class="node-sub">8 Typed · 3 Bridge-Shared</text>
                 </g>
 
-                <g class="mesh-node node-peer" data-mesh-node="peer_deadline_desk" tabindex="0" role="button">
+                <!-- Peer 1 -->
+                <g class="mesh-node node-peer" data-mesh-node="peer_deadline_desk" tabindex="0" role="button" aria-label="Inspect federated peer Deadline Desk node">
                   <rect x="632" y="76" width="198" height="84" rx="10"/>
                   <text x="731" y="106" text-anchor="middle" class="node-title">Deadline Desk</text>
                   <text x="731" y="125" text-anchor="middle" class="node-sub">deadline-desk-agent.pages.dev</text>
                   <text x="731" y="144" text-anchor="middle" class="node-meta">Open Contests · Bridge</text>
                 </g>
 
-                <g class="mesh-node node-peer" data-mesh-node="peer_bounty_desk" tabindex="0" role="button">
+                <!-- Peer 2 -->
+                <g class="mesh-node node-peer" data-mesh-node="peer_bounty_desk" tabindex="0" role="button" aria-label="Inspect federated peer Bounty Desk node">
                   <rect x="632" y="214" width="198" height="84" rx="10"/>
                   <text x="731" y="244" text-anchor="middle" class="node-title">Bounty Desk</text>
                   <text x="731" y="263" text-anchor="middle" class="node-sub">jdz-green.github.io</text>
@@ -429,6 +441,8 @@
           <li><a href="./bountymesh.network.json">bountymesh.network.json</a></li>
           <li><a href="./links.json">links.json</a></li>
           <li><a href="./bridge/agent-manifest.json">bridge/agent-manifest.json</a></li>
+          <li><a href="https://github.com/saafacac222-dotcom/bountymesh-agentic-web" target="_blank" rel="noopener noreferrer">Source Repository (GitHub)</a></li>
+          <li><a href="https://saafacac222-dotcom.github.io/bountymesh-agentic-web/" target="_blank" rel="noopener noreferrer">Live HTTPS Site</a></li>
         </ul>
       </div>
     </div>
