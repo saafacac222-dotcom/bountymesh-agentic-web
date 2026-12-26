@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "bountymesh",
+      "front_man": "bountymesh_concierge",
+      "aliases": [
+        "bountymesh",
+        "bountymesh_concierge"
+      ],
+      "url": "bountymesh"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

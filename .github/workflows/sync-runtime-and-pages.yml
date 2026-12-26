@@ -1,0 +1,63 @@
+name: Sync Reference Runtime and Deploy GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  sync-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync unmodified reference browser runtime from cognizant-ai-labs/agentic-web
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/agentic-web runtime
+          git clone --filter=blob:none --no-checkout https://github.com/cognizant-ai-labs/agentic-web.git /tmp/agentic-web
+          cd /tmp/agentic-web
+          git sparse-checkout init --cone
+          git sparse-checkout set skills/agentify-website/runtime
+          git checkout 3655714f0182f834c561b78ba012a9c604b569c1
+          cd "${GITHUB_WORKSPACE}"
+          cp -r /tmp/agentic-web/skills/agentify-website/runtime ./runtime
+          sha256sum runtime/generated/agent-runner.bundle.js | grep -q '^add32a553ad4dc8c'
+          echo "Verified upstream runtime bundle SHA-256 prefix add32a553ad4dc8c"
+
+      - name: Commit verified reference runtime to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runtime
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: sync unmodified reference runtime (cognizant-ai-labs/agentic-web@3655714)"
+            git push origin HEAD:main
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
