@@ -99,14 +99,28 @@ export class Visualizer {
 
     // Reflect page state changes in the trace log.
     App.page.onChange((eventName, detail) => {
+      let summary = `Event: ${eventName}`;
+      if (eventName === "shortlist.updated") {
+        summary = `Shortlist updated to v${detail.version} (${detail.shortlist.count} items, EV ${detail.shortlist.totalExpectedValueDisplay})`;
+      } else if (eventName === "plan.locked" || eventName === "plan.withdrawn") {
+        summary = `Plan ${detail.planId} status: ${detail.status}`;
+      } else if (eventName === "feed.live_loaded") {
+        summary = `Opt-in live GitHub fetch from ${detail.origin} (${detail.count} open issues, credentials: "omit")`;
+      } else if (eventName === "feed.live_fallback") {
+        summary = `Live GitHub feed fell back to Curated Snapshot: ${detail.reason}`;
+      } else if (eventName === "receipt.signed") {
+        summary = `Signed ${detail.planId} with ${detail.algorithm} (JWK ${String(detail.keyThumbprint || "").slice(0, 12)}…)`;
+      } else if (eventName === "receipt.exported") {
+        summary = `Exported signed ${detail.algorithm} receipt JSON for ${detail.planId}`;
+      } else if (eventName === "receipt.verified") {
+        summary = `Receipt cryptographic check: ${detail.status}`;
+      }
       Visualizer.logEvent({
         source: "page",
         actor: "App.page",
         kind: eventName,
-        status: "ok",
-        summary: eventName === "shortlist.updated"
-          ? `Shortlist updated to v${detail.version} (${detail.shortlist.count} items, EV ${detail.shortlist.totalExpectedValueDisplay})`
-          : `Plan ${detail.planId} status: ${detail.status}`,
+        status: eventName === "receipt.verified" && !detail.valid ? "tampered" : "ok",
+        summary,
       });
     });
   }
