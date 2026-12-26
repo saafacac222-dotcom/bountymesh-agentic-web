@@ -1,8 +1,12 @@
 // Main page controller for BountyMesh.
 // Exports App.page as the single source of truth shared by manual UI controls,
 // site-actions.js, and site.js confirmation previews.
+// Uses pure DOM element creation (zero innerHTML) and id lookups so it runs cleanly
+// in both strict Trusted Types browsers and Node StubDocument tests.
 import { CatalogData } from "./catalog-data.js";
 import { PortfolioEngine } from "./portfolio-engine.js";
+import { fetchLiveGithubBounties } from "./live-feed.js";
+import { ReceiptCrypto } from "./receipt-crypto.js";
 
 const DEFAULT_PARTNER_LINKS = [
   { name: "Deadline Desk", url: "https://deadline-desk-agent.pages.dev/" },
@@ -23,10 +27,21 @@ export class BountyMeshPage {
     this.weeklyHours = 15;
     this.inspectedPlan = null;
     this.listeners = [];
+    this.feedSource = "CURATED SNAPSHOT";
+    this.liveOpportunities = [];
+    this.liveFeedFetchedAt = null;
+    this.liveFeedError = null;
+    this.liveHeuristics = { defaultEffortHours: 8, defaultWinProbability: 0.25 };
+    this.signedReceipts = new Map();
     this.bindUi();
     this.renderAll();
   }
 
+  /**
+   * Register a listener notified whenever page state changes.
+   *
+   * :param fn: Callback receiving an event name and detail object.
+   */
   onChange(fn) {
     if (typeof fn === "function") {
       this.listeners.push(fn);
@@ -48,6 +63,10 @@ export class BountyMeshPage {
     return document.getElementById(id);
   }
 
+  /**
+   * Bind manual page controls. All handlers delegate to the exact same methods wrapped by
+   * site-actions.js so manual actions and agent actions enforce identical rules.
+   */
   bindUi() {
     const trackEl = this.el("filter-track");
     const skillEl = this.el("filter-skill");
@@ -114,6 +133,112 @@ export class BountyMeshPage {
       }
       if (notesEl) notesEl.value = "";
       this.el("receipt-card")?.focus();
+      // Automatically sign newly locked plan receipt with ephemeral non-extractable ECDSA P-256 key.
+      void this.signPlanReceipt(res.plan.planId);
+    });
+
+    const fetchLiveBtn = this.el("fetch-live-github-btn");
+    fetchLiveBtn?.addEventListener("click", () => {
+      void this.fetchLiveOpportunities();
+    });
+
+    const useCuratedBtn = this.el("use-curated-feed-btn");
+    useCuratedBtn?.addEventListener("click", () => {
+      this.feedSource = "CURATED SNAPSHOT";
+      this.liveFeedError = null;
+      this.renderFeedBanner();
+      this.renderCatalog();
+    });
+
+    const liveHoursEl = this.el("live-heuristic-hours");
+    const liveProbEl = this.el("live-heuristic-prob");
+    const recomputeLiveHeuristics = () => {
+      const h = Number(liveHoursEl ? liveHoursEl.value : 8);
+      const pPct = Number(liveProbEl ? liveProbEl.value : 25);
+      if (Number.isInteger(h) && h >= 1 && h <= 200) {
+        this.liveHeuristics.defaultEffortHours = h;
+      }
+      if (Number.isFinite(pPct) && pPct >= 1 && pPct <= 100) {
+        this.liveHeuristics.defaultWinProbability = pPct / 100;
+      }
+      if (this.liveOpportunities.length > 0) {
+        this.liveOpportunities = this.liveOpportunities.map((item) => {
+          const effortHours = this.liveHeuristics.defaultEffortHours;
+          const winProbability = this.liveHeuristics.defaultWinProbability;
+          const expectedValueUsd = item.prizeUsd !== null ? Math.round(item.prizeUsd * winProbability) : null;
+          const evPerHour = expectedValueUsd !== null ? Number((expectedValueUsd / effortHours).toFixed(2)) : null;
+          return {
+            ...item,
+            effortHours,
+            effortLabel: `${effortHours}h (user heuristic)`,
+            winProbability,
+            winProbabilityPct: `${Math.round(winProbability * 100)}% (heuristic)`,
+            expectedValueUsd,
+            expectedValueDisplay: expectedValueUsd !== null
+              ? `$${expectedValueUsd.toLocaleString("en-US")} (est.)`
+              : "Unpriced / Check issue",
+            evPerHour,
+            evPerHourDisplay: evPerHour !== null ? `$${evPerHour.toFixed(2)}/hr` : "Unpriced",
+          };
+        });
+        this.renderCatalog();
+      }
+    };
+    liveHoursEl?.addEventListener("input", recomputeLiveHeuristics);
+    liveProbEl?.addEventListener("input", recomputeLiveHeuristics);
+
+    const signReceiptBtn = this.el("receipt-sign-btn");
+    signReceiptBtn?.addEventListener("click", () => {
+      if (this.engine.latestPlanId) {
+        void this.signPlanReceipt(this.engine.latestPlanId);
+      }
+    });
+
+    const exportReceiptBtn = this.el("receipt-export-btn");
+    exportReceiptBtn?.addEventListener("click", () => {
+      const planId = this.engine.latestPlanId;
+      const env = planId ? this.signedReceipts.get(planId) : null;
+      if (!env) return;
+      const json = JSON.stringify(env, null, 2);
+      const inputEl = this.el("receipt-verify-input");
+      if (inputEl) inputEl.value = json;
+      const preEl = this.el("receipt-export-json");
+      if (preEl) {
+        preEl.textContent = json;
+        preEl.hidden = false;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(json).catch(() => {});
+      }
+      this.notify("receipt.exported", { planId, algorithm: env.algorithm });
+    });
+
+    const verifyReceiptBtn = this.el("receipt-verify-btn");
+    verifyReceiptBtn?.addEventListener("click", () => {
+      const inputEl = this.el("receipt-verify-input");
+      void this.verifyReceiptText(inputEl ? inputEl.value : "");
+    });
+
+    const tamperReceiptBtn = this.el("receipt-tamper-btn");
+    tamperReceiptBtn?.addEventListener("click", () => {
+      const planId = this.engine.latestPlanId;
+      const inputEl = this.el("receipt-verify-input");
+      let sourceEnv = null;
+      if (inputEl && inputEl.value.trim()) {
+        try {
+          sourceEnv = JSON.parse(inputEl.value);
+        } catch (_err) {
+          sourceEnv = null;
+        }
+      }
+      if (!sourceEnv && planId) {
+        sourceEnv = this.signedReceipts.get(planId) || null;
+      }
+      if (!sourceEnv) return;
+      const tampered = ReceiptCrypto.tamperFlipOneByte(sourceEnv);
+      const tamperedJson = JSON.stringify(tampered, null, 2);
+      if (inputEl) inputEl.value = tamperedJson;
+      void this.verifyReceiptText(tamperedJson);
     });
 
     const lookupForm = this.el("lookup-plan-form");
@@ -152,6 +277,9 @@ export class BountyMeshPage {
     });
   }
 
+  /**
+   * Collect page facts from the live DOM (or defaults in non-DOM contexts).
+   */
   readPageFacts() {
     const scopeEl = this.el("page-scope-note");
     const deadlineLink = this.el("partner-link-deadline-desk");
@@ -177,6 +305,12 @@ export class BountyMeshPage {
     };
   }
 
+  /**
+   * Read-only snapshot of catalog, rubric, page facts, shortlist (with version), and latest
+   * tab-created plan. Never exposes other visitors' seeded plans or private notes.
+   *
+   * :return: Plain JSON state object.
+   */
   getState() {
     return {
       today: CatalogData.todayInfo(),
@@ -231,7 +365,107 @@ export class BountyMeshPage {
       this.renderShortlist();
       this.renderLatestReceipt();
       this.notify("plan.locked", res.plan);
+      // In browser environments with SubtleCrypto, sign the new receipt asynchronously.
+      if (typeof window !== "undefined" && globalThis.crypto?.subtle) {
+        void this.signPlanReceipt(res.plan.planId);
+      }
     }
+    return res;
+  }
+
+  /**
+   * Opt-in fetch of live public GitHub bounty issues (strictly visitor-initiated).
+   *
+   * :param options: Optional overrides (e.g. fetchImpl for tests).
+   * :return: Promise of fetch result object.
+   */
+  async fetchLiveOpportunities(options = {}) {
+    const btn = this.el("fetch-live-github-btn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Fetching api.github.com…";
+    }
+    try {
+      const res = await fetchLiveGithubBounties({
+        ...this.liveHeuristics,
+        ...options,
+      });
+      if (res.ok) {
+        this.feedSource = "LIVE GITHUB API";
+        this.liveOpportunities = res.items;
+        this.liveFeedFetchedAt = res.fetchedAt;
+        this.liveFeedError = null;
+        this.notify("feed.live_loaded", {
+          origin: res.origin,
+          count: res.count,
+          fetchedAt: res.fetchedAt,
+        });
+      } else {
+        this.feedSource = "CURATED SNAPSHOT";
+        this.liveFeedError = res.reason;
+        this.notify("feed.live_fallback", { reason: res.reason });
+      }
+      this.renderFeedBanner();
+      this.renderCatalog();
+      return res;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Fetch Live GitHub Bounties";
+      }
+    }
+  }
+
+  /**
+   * Sign a locked plan receipt in browser memory with an ephemeral non-extractable ECDSA P-256 key.
+   *
+   * :param planId: Plan ID created in this tab.
+   * :return: Signed receipt envelope or null.
+   */
+  async signPlanReceipt(planId) {
+    const local = this.engine.localReceipt(planId);
+    if (!local) return null;
+    try {
+      const envelope = await ReceiptCrypto.signLocalReceipt(local);
+      this.signedReceipts.set(planId, envelope);
+      const inputEl = this.el("receipt-verify-input");
+      if (inputEl) {
+        inputEl.value = JSON.stringify(envelope, null, 2);
+      }
+      this.renderLatestReceipt();
+      await this.verifyReceiptText(JSON.stringify(envelope));
+      this.notify("receipt.signed", {
+        planId,
+        algorithm: envelope.algorithm,
+        keyThumbprint: envelope.keyThumbprint,
+      });
+      return envelope;
+    } catch (err) {
+      const verdictEl = this.el("receipt-verify-verdict");
+      if (verdictEl) {
+        verdictEl.hidden = false;
+        verdictEl.className = "verify-verdict verify-invalid";
+        verdictEl.textContent = `Signing unavailable: ${err.message}`;
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Verify any pasted or exported ECDSA P-256 signed receipt JSON and render the verdict.
+   *
+   * :param jsonText: Signed receipt JSON string.
+   * :return: Promise<{valid, status, reason, details}>
+   */
+  async verifyReceiptText(jsonText) {
+    const res = await ReceiptCrypto.verifySignedReceipt(jsonText);
+    const verdictEl = this.el("receipt-verify-verdict");
+    if (verdictEl) {
+      verdictEl.hidden = false;
+      verdictEl.className = res.valid ? "verify-verdict verify-valid" : "verify-verdict verify-invalid";
+      verdictEl.textContent = `${res.status} — ${res.reason}`;
+    }
+    this.notify("receipt.verified", { valid: res.valid, status: res.status });
     return res;
   }
 
@@ -289,16 +523,79 @@ export class BountyMeshPage {
       const today = CatalogData.todayInfo();
       dateBadge.textContent = `Today: ${today.label}`;
     }
+    this.renderFeedBanner();
     this.renderCatalog();
     this.renderShortlist();
     this.renderLatestReceipt();
     this.renderLookupResult();
   }
 
+  renderFeedBanner() {
+    const badgeEl = this.el("feed-source-badge");
+    const bannerEl = this.el("live-feed-banner");
+    const curatedBtn = this.el("use-curated-feed-btn");
+    const heuristicsRow = this.el("live-heuristics-row");
+    const isLive = this.feedSource === "LIVE GITHUB API";
+
+    if (badgeEl) {
+      badgeEl.textContent = this.feedSource;
+      badgeEl.className = isLive ? "pill pill-live" : "pill pill-neutral";
+    }
+    if (curatedBtn) {
+      curatedBtn.hidden = !isLive;
+    }
+    if (heuristicsRow) {
+      heuristicsRow.hidden = !isLive;
+    }
+    if (bannerEl) {
+      if (this.liveFeedError) {
+        bannerEl.className = "alert-warn";
+        bannerEl.textContent = this.liveFeedError;
+        bannerEl.hidden = false;
+      } else if (isLive) {
+        bannerEl.className = "alert-live";
+        bannerEl.textContent = `Showing ${this.liveOpportunities.length} live open GitHub issues from https://api.github.com (fetched ${this.liveFeedFetchedAt ? this.liveFeedFetchedAt.slice(11, 19) + " UTC" : "just now"}, credentials: "omit", zero BYOK key or sly_data sent). Unpriced issues are never fabricated — adjust heuristics below or verify terms on GitHub.`;
+        bannerEl.hidden = false;
+      } else {
+        bannerEl.textContent = "";
+        bannerEl.hidden = true;
+      }
+    }
+  }
+
   renderCatalog() {
     const container = this.el("catalog-list");
     const countEl = this.el("catalog-count");
     if (!container) return;
+
+    if (this.feedSource === "LIVE GITHUB API") {
+      const f = this.filters;
+      const maxHours = f.maxHours !== "" && f.maxHours !== null ? Number(f.maxHours) : null;
+      const minPrize = f.minPrizeUsd !== "" && f.minPrizeUsd !== null ? Number(f.minPrizeUsd) : null;
+      const filtered = this.liveOpportunities.filter((item) => {
+        if (f.track && item.track !== f.track) return false;
+        if (f.skill && !item.skills.includes(f.skill)) return false;
+        if (maxHours !== null && Number.isFinite(maxHours) && item.effortHours > maxHours) return false;
+        if (minPrize !== null && Number.isFinite(minPrize) && (item.prizeUsd === null || item.prizeUsd < minPrize)) return false;
+        return true;
+      });
+      if (countEl) {
+        countEl.textContent = `${filtered.length} of ${this.liveOpportunities.length} live GitHub bounties`;
+      }
+      const nodes = [];
+      if (filtered.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "No live GitHub issues match the active filters. Reset filters or switch back to the Curated Snapshot.";
+        nodes.push(empty);
+      } else {
+        for (const item of filtered) {
+          nodes.push(this.buildLiveOpportunityCard(item));
+        }
+      }
+      container.replaceChildren(...nodes);
+      return;
+    }
 
     const search = this.engine.searchOpportunities(this.filters);
     const items = search.ok ? search.matches : PortfolioEngine.publicCatalog();
@@ -320,6 +617,91 @@ export class BountyMeshPage {
       }
     }
     container.replaceChildren(...nodes);
+  }
+
+  buildLiveOpportunityCard(item) {
+    const card = document.createElement("article");
+    card.className = "opp-card opp-card-live";
+    card.setAttribute("data-opp-id", item.id);
+
+    const head = document.createElement("div");
+    head.className = "opp-head";
+
+    const badgeRow = document.createElement("div");
+    badgeRow.className = "badge-row";
+
+    const liveBadge = document.createElement("span");
+    liveBadge.className = "pill pill-live";
+    liveBadge.textContent = "LIVE GITHUB API";
+    badgeRow.append(liveBadge);
+
+    const trackBadge = document.createElement("span");
+    trackBadge.className = "pill pill-bounty";
+    trackBadge.textContent = "BOUNTY";
+    badgeRow.append(trackBadge);
+
+    const evBadge = document.createElement("span");
+    evBadge.className = "ev-rate-pill";
+    evBadge.textContent = item.evPerHour !== null ? `${item.evPerHourDisplay} est.` : "Unpriced";
+
+    head.append(badgeRow, evBadge);
+
+    const title = document.createElement("h3");
+    title.className = "opp-title";
+    title.textContent = item.title;
+
+    const sponsor = document.createElement("p");
+    sponsor.className = "opp-sponsor";
+    sponsor.textContent = `${item.sponsor} · Updated ${item.updatedAt} · ${item.comments} comments`;
+
+    const metrics = document.createElement("div");
+    metrics.className = "opp-metrics";
+    metrics.append(
+      this.metricChip("Reward", item.prizeDisplay),
+      this.metricChip("Est. EV", item.expectedValueDisplay),
+      this.metricChip("Effort", item.effortLabel),
+      this.metricChip("Win Prob", item.winProbabilityPct)
+    );
+
+    const deliverables = document.createElement("p");
+    deliverables.className = "opp-desc";
+    deliverables.textContent = item.deliverables;
+
+    const nodesToAppend = [head, title, sponsor, metrics, deliverables];
+    if (Array.isArray(item.signalWarnings) && item.signalWarnings.length > 0) {
+      const warn = document.createElement("p");
+      warn.className = "live-signal-warn";
+      warn.textContent = `Signal caution: ${item.signalWarnings.join(" · ")}`;
+      nodesToAppend.push(warn);
+    }
+
+    const skillsRow = document.createElement("div");
+    skillsRow.className = "skill-row";
+    for (const label of (item.labels.length ? item.labels : item.skills)) {
+      const tag = document.createElement("span");
+      tag.className = "skill-tag";
+      tag.textContent = label;
+      skillsRow.append(tag);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "opp-actions";
+
+    const note = document.createElement("span");
+    note.className = "shortlist-meta";
+    note.textContent = "External live issue (read-only)";
+
+    const link = document.createElement("a");
+    link.className = "btn btn-primary";
+    link.href = item.officialUrl;
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    link.textContent = "Open on GitHub";
+
+    actions.append(note, link);
+    nodesToAppend.push(skillsRow, actions);
+    card.append(...nodesToAppend);
+    return card;
   }
 
   buildOpportunityCard(item, inShortlist) {
@@ -530,6 +912,11 @@ export class BountyMeshPage {
     const summaryEl = this.el("receipt-summary");
     const sealEl = this.el("receipt-seal");
     const statusEl = this.el("receipt-status");
+    const ecdsaBox = this.el("receipt-ecdsa-meta");
+    const thumbEl = this.el("receipt-jwk-thumbprint");
+    const sigEl = this.el("receipt-ecdsa-sig");
+    const exportBtn = this.el("receipt-export-btn");
+    const tamperBtn = this.el("receipt-tamper-btn");
     if (!card || !summaryEl || !sealEl || !statusEl) return;
 
     const latest = this.engine.latestPlanId ? this.engine.localReceipt(this.engine.latestPlanId) : null;
@@ -538,11 +925,26 @@ export class BountyMeshPage {
       return;
     }
     card.hidden = false;
+    const signed = this.signedReceipts.get(latest.planId) || null;
     statusEl.textContent = latest.status === "locked"
-      ? `LOCKED · VERIFIED SHA-256 (${latest.verifiedIntegrity ? "INTACT" : "MISMATCH"})`
+      ? (signed
+        ? `LOCKED · ECDSA P-256 SIGNED & SHA-256 (${latest.verifiedIntegrity ? "INTACT" : "MISMATCH"})`
+        : `LOCKED · VERIFIED SHA-256 (${latest.verifiedIntegrity ? "INTACT" : "MISMATCH"})`)
       : `WITHDRAWN (v${latest.version})`;
     summaryEl.textContent = `${latest.planId} · ${latest.builderName} · ${latest.items.length} opportunities · ${latest.totalAllocatedHours}h · EV ${latest.totalExpectedValueDisplay} (${latest.blendedEvPerHourDisplay})`;
     sealEl.textContent = latest.sha256Seal;
+
+    if (ecdsaBox && thumbEl && sigEl) {
+      if (signed) {
+        ecdsaBox.hidden = false;
+        thumbEl.textContent = `${signed.keyThumbprint.slice(0, 24)}… (non-extractable P-256)`;
+        sigEl.textContent = `${signed.signature.slice(0, 36)}…`;
+      } else {
+        ecdsaBox.hidden = true;
+      }
+    }
+    if (exportBtn) exportBtn.disabled = !signed;
+    if (tamperBtn) tamperBtn.disabled = !signed;
   }
 
   renderLookupResult() {
