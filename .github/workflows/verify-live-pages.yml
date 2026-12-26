@@ -1,0 +1,87 @@
+name: Verify Live Open Agentic Web Stage 1 Conformance
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "Live HTTPS Open Agentic Website URL to verify"
+        required: false
+        default: "https://saafacac222-dotcom.github.io/bountymesh-agentic-web/"
+
+permissions:
+  contents: read
+
+jobs:
+  stage1-conformance:
+    name: Official Stage 1 Conformance Check (US Cloud Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout BountyMesh
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Chrome installation
+        run: |
+          CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"
+          echo "Detected Chrome: ${CHROME_BIN}"
+          if [ -z "${CHROME_BIN}" ]; then
+            echo "Chrome not found on runner" >&2
+            exit 1
+          fi
+          "${CHROME_BIN}" --version
+          echo "CHROME_BIN=${CHROME_BIN}" >> "$GITHUB_ENV"
+
+      - name: Checkout official cognizant-ai-labs/agentic-web conformance harness
+        run: |
+          git init agentic-web-harness
+          cd agentic-web-harness
+          git remote add origin https://github.com/cognizant-ai-labs/agentic-web.git
+          git fetch --depth 1 origin 3655714f0182f834c561b78ba012a9c604b569c1
+          git checkout FETCH_HEAD
+          git rev-parse HEAD
+
+      - name: Run official check_site.mjs against live HTTPS Pages
+        id: check
+        shell: bash
+        run: |
+          TARGET_URL="${{ inputs.site_url || 'https://saafacac222-dotcom.github.io/bountymesh-agentic-web/' }}"
+          echo "Checking live HTTPS site: ${TARGET_URL}"
+          mkdir -p conformance-artifacts
+          set +e
+          node agentic-web-harness/conformance/check_site.mjs \
+            "${TARGET_URL}" \
+            --scripted-only \
+            --chrome "${CHROME_BIN}" \
+            | tee conformance-artifacts/stage1-report.txt
+          CHECK_EXIT=${PIPESTATUS[0]}
+
+          node agentic-web-harness/conformance/check_site.mjs \
+            "${TARGET_URL}" \
+            --scripted-only \
+            --chrome "${CHROME_BIN}" \
+            --json > conformance-artifacts/stage1-report.json
+          JSON_EXIT=$?
+          set -e
+
+          echo "=== Official check_partner.mjs (cross-origin caller check) ==="
+          node agentic-web-harness/skills/agentify-website/scripts/check_partner.mjs \
+            "${TARGET_URL%/}/bountymesh" \
+            | tee conformance-artifacts/partner-check.txt
+
+          if [ "${CHECK_EXIT}" -ne 0 ] || [ "${JSON_EXIT}" -ne 0 ]; then
+            echo "Stage 1 conformance check failed (text exit=${CHECK_EXIT}, json exit=${JSON_EXIT})" >&2
+            exit 1
+          fi
+
+      - name: Upload Stage 1 conformance report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bountymesh-stage1-conformance-report
+          path: conformance-artifacts/
+          retention-days: 30
