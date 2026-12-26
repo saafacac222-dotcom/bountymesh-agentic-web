@@ -35,8 +35,15 @@ jobs:
           git checkout 3655714f0182f834c561b78ba012a9c604b569c1
           cd "${GITHUB_WORKSPACE}"
           cp -r /tmp/agentic-web/skills/agentify-website/runtime ./runtime
-          sha256sum runtime/generated/agent-runner.bundle.js | grep -q '^add32a553ad4dc8c'
-          echo "Verified upstream runtime bundle SHA-256 prefix add32a553ad4dc8c"
+          rm -rf /tmp/agentic-web
+          actual="$(sha256sum runtime/generated/agent-runner.bundle.js | awk '{print $1}')"
+          expected="c8851e5d28fc751d2ead9f809e66c60d2d3595ed80cb136e59f2219452974a61"
+          echo "Runtime bundle SHA-256 (LF): ${actual}"
+          if [ "${actual}" != "${expected}" ]; then
+            echo "Hash mismatch! Expected ${expected}" >&2
+            exit 1
+          fi
+          echo "Synced runtime files: $(find runtime -type f | wc -l)"
 
       - name: Commit verified reference runtime to main
         run: |
