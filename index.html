@@ -73,7 +73,10 @@
             <h2>Zero-Key Opportunity Workbench &amp; EV Portfolio Planner</h2>
             <p class="section-sub">Manual controls and the AI assistant call the exact same deterministic functions on <code>App.page</code>.</p>
           </div>
-          <span id="catalog-count" class="count-pill">8 of 8 opportunities</span>
+          <div class="feed-status-group">
+            <span id="feed-source-badge" class="pill pill-neutral">CURATED SNAPSHOT</span>
+            <span id="catalog-count" class="count-pill">8 of 8 opportunities</span>
+          </div>
         </div>
 
         <div class="filter-bar" role="region" aria-label="Filter opportunities">
@@ -115,7 +118,23 @@
             <span>No KYC required</span>
           </label>
           <button type="button" id="filter-reset" class="btn btn-secondary">Reset</button>
+          <div class="live-feed-controls">
+            <button type="button" id="fetch-live-github-btn" class="btn btn-live" title="Opt-in GET https://api.github.com (credentials: omit, zero keys sent)">Fetch Live GitHub Bounties</button>
+            <button type="button" id="use-curated-feed-btn" class="btn btn-secondary" hidden>Back to Curated</button>
+          </div>
+          <p class="live-disclosure">Opt-in live feed calls <code>https://api.github.com</code> only when clicked (<code>credentials: "omit"</code>, zero BYOK key or <code>sly_data</code> sent).</p>
+          <div id="live-heuristics-row" class="live-heuristics-row" hidden>
+            <label class="filter-field">
+              <span>Live Default Effort (h)</span>
+              <input type="number" id="live-heuristic-hours" min="1" max="200" value="8">
+            </label>
+            <label class="filter-field">
+              <span>Live Win Prob (%)</span>
+              <input type="number" id="live-heuristic-prob" min="1" max="100" value="25">
+            </label>
+          </div>
         </div>
+        <p id="live-feed-banner" class="alert-live" hidden role="status"></p>
 
         <div class="workbench-grid">
           <div id="catalog-list" class="catalog-grid" aria-live="polite"></div>
@@ -179,6 +198,28 @@
                 <div class="receipt-seal-wrap">
                   <span class="metric-k">SHA-256 Seal</span>
                   <code id="receipt-seal" class="receipt-seal"></code>
+                </div>
+                <div id="receipt-ecdsa-meta" class="receipt-ecdsa-meta" hidden>
+                  <div class="receipt-seal-wrap">
+                    <span class="metric-k">Web Crypto ECDSA P-256 JWK Thumbprint</span>
+                    <code id="receipt-jwk-thumbprint" class="receipt-seal"></code>
+                  </div>
+                  <div class="receipt-seal-wrap">
+                    <span class="metric-k">ECDSA-P256-SHA256 Signature</span>
+                    <code id="receipt-ecdsa-sig" class="receipt-seal"></code>
+                  </div>
+                </div>
+                <div class="receipt-btn-row">
+                  <button type="button" id="receipt-sign-btn" class="btn-mini">Sign (ECDSA P-256)</button>
+                  <button type="button" id="receipt-export-btn" class="btn-mini" disabled>Export Signed JSON</button>
+                  <button type="button" id="receipt-tamper-btn" class="btn-mini btn-mini-danger" disabled>Flip 1 Byte (Tamper Test)</button>
+                </div>
+                <pre id="receipt-export-json" class="code-box receipt-code-box" hidden></pre>
+                <div class="receipt-verifier-box">
+                  <label class="metric-k" for="receipt-verify-input">Verify / Tamper-Test Signed Receipt JSON</label>
+                  <textarea id="receipt-verify-input" class="receipt-textarea" rows="3" placeholder="Lock a plan to auto-populate or paste any BountyMesh ECDSA P-256 signed receipt JSON…"></textarea>
+                  <button type="button" id="receipt-verify-btn" class="btn btn-secondary btn-full">Verify ECDSA P-256 Signature</button>
+                  <p id="receipt-verify-verdict" class="verify-verdict" hidden role="status"></p>
                 </div>
               </div>
             </div>
