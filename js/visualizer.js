@@ -1,5 +1,6 @@
 // Browser-only interactive observability, live SVG Agent Mesh Graph, Execution Trace Log,
 // Zero-Key Guided Multi-Agent Simulation, Manifest Self-Audit, and Consent-Gated Peer Inspector.
+// Never sends any cross-origin request automatically on load (strictly visitor-initiated + consent-gated).
 import { App } from "./app.js";
 import { CatalogData } from "./catalog-data.js";
 import { sha256Hex } from "./portfolio-engine.js";
@@ -15,24 +16,38 @@ const NODE_SPECS = {
     title: "bountymesh_concierge (Front Agent)",
     role: "Public entry agent for the bountymesh network. Reads catalog/state, edits shortlist on request, delegates ROI math & irreversible actions, and federates with approved peers.",
     tools: [
-      "website_get_bountymesh_state", "website_search_opportunities", "website_evaluate_roi",
-      "website_add_to_shortlist", "website_update_shortlist", "website_inspect_plan",
-      "roi_strategist", "submission_auditor", "deadline_desk (peer)", "bounty_desk_bounty_desk (peer)",
+      "website_get_bountymesh_state",
+      "website_search_opportunities",
+      "website_evaluate_roi",
+      "website_add_to_shortlist",
+      "website_update_shortlist",
+      "website_inspect_plan",
+      "roi_strategist",
+      "submission_auditor",
+      "deadline_desk (peer)",
+      "bounty_desk_bounty_desk (peer)",
     ],
     slyPolicy: "allow.to_upstream: [\"plan_receipt_seal\"]; deny-by-default to all peers.",
   },
   roi_strategist: {
     title: "roi_strategist (Specialist Agent)",
     role: "Read-only portfolio optimization specialist. Ranks risk-adjusted EV ($/hr), audits weekly hour budgets, and detects overlapping deadlines.",
-    tools: ["website_get_bountymesh_state (read)", "website_search_opportunities (read)", "website_evaluate_roi (read)"],
+    tools: [
+      "website_get_bountymesh_state (read)",
+      "website_search_opportunities (read)",
+      "website_evaluate_roi (read)",
+    ],
     slyPolicy: "No sly_data access; zero write or irreversible capabilities.",
   },
   submission_auditor: {
     title: "submission_auditor (Irreversible Gatekeeper)",
     role: "Sole agent authorized to invoke irreversible actions (lock_submission_plan, withdraw_submission_plan). Enforces optimistic version checks and triggers browser confirmation modals.",
     tools: [
-      "website_get_bountymesh_state (read)", "website_evaluate_roi (read)", "website_inspect_plan (read)",
-      "website_lock_submission_plan (irreversible)", "website_withdraw_submission_plan (irreversible)",
+      "website_get_bountymesh_state (read)",
+      "website_evaluate_roi (read)",
+      "website_inspect_plan (read)",
+      "website_lock_submission_plan (irreversible)",
+      "website_withdraw_submission_plan (irreversible)",
     ],
     slyPolicy: "Writes plan_receipt_seal into sly_data; stripped from LLM transcript.",
   },
@@ -70,7 +85,9 @@ export class Visualizer {
   static simRunning = false;
 
   static init() {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return;
+    }
     Visualizer.initThemeToggle();
     Visualizer.initTabs();
     Visualizer.initGraphNodes();
@@ -80,9 +97,13 @@ export class Visualizer {
     Visualizer.initManifestInspector();
     Visualizer.initPeerInspector();
 
+    // Reflect page state changes in the trace log.
     App.page.onChange((eventName, detail) => {
       Visualizer.logEvent({
-        source: "page", actor: "App.page", kind: eventName, status: "ok",
+        source: "page",
+        actor: "App.page",
+        kind: eventName,
+        status: "ok",
         summary: eventName === "shortlist.updated"
           ? `Shortlist updated to v${detail.version} (${detail.shortlist.count} items, EV ${detail.shortlist.totalExpectedValueDisplay})`
           : `Plan ${detail.planId} status: ${detail.status}`,
@@ -97,6 +118,7 @@ export class Visualizer {
       const root = document.documentElement;
       const next = root.dataset.theme === "dark" ? "light" : "dark";
       root.dataset.theme = next;
+      btn.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
       btn.textContent = next === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
     });
   }
@@ -115,7 +137,9 @@ export class Visualizer {
         for (const p of panels) {
           p.hidden = p.getAttribute("data-studio-panel") !== target;
         }
-        if (target === "manifest") void Visualizer.loadSelfAudit();
+        if (target === "manifest") {
+          void Visualizer.loadSelfAudit();
+        }
       });
     }
   }
@@ -123,7 +147,10 @@ export class Visualizer {
   static initGraphNodes() {
     const nodes = document.querySelectorAll("[data-mesh-node]");
     for (const node of nodes) {
-      const selectNode = () => Visualizer.showNodeInspector(node.getAttribute("data-mesh-node"));
+      const selectNode = () => {
+        const key = node.getAttribute("data-mesh-node");
+        Visualizer.showNodeInspector(key);
+      };
       node.addEventListener("click", selectNode);
       node.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -152,9 +179,17 @@ export class Visualizer {
     if (!el) return;
     el.setAttribute("data-active", "true");
     Visualizer.showNodeInspector(nodeKey);
-    window.setTimeout(() => el.removeAttribute("data-active"), durationMs);
+    window.setTimeout(() => {
+      el.removeAttribute("data-active");
+    }, durationMs);
   }
 
+  /**
+   * Subscribe to the official reference runtime's TraceBus so every live BYOK turn animates
+   * the interactive SVG Agent Mesh Graph and writes sanitized spans to the Trace Log.
+   *
+   * :param traceBus: engine.trace instance from runtime/trace.js.
+   */
   static attachTraceBus(traceBus) {
     if (!traceBus || typeof traceBus.addEventListener !== "function") return;
     traceBus.addEventListener("event", (event) => {
@@ -173,7 +208,10 @@ export class Visualizer {
       if (ev.phase === "start" || ev.phase === "end" || ev.phase === "note") {
         const ms = typeof ev.durationMs === "number" ? ` (${Math.round(ev.durationMs)}ms)` : "";
         Visualizer.logEvent({
-          source: "runtime", actor: String(actor), kind: `${ev.kind || "span"}:${ev.phase}`, status: ev.status || "info",
+          source: "runtime",
+          actor: String(actor),
+          kind: `${ev.kind || "span"}:${ev.phase}`,
+          status: ev.status || "info",
           summary: `${ev.model ? `model=${ev.model} ` : ""}${ev.origin ? `origin=${ev.origin} ` : ""}${ev.error ? `error=${ev.error}` : ""}${ms}`.trim() || "Runtime trace event",
         });
       }
@@ -231,16 +269,23 @@ export class Visualizer {
         const search = App.page.searchOpportunities({ zeroFeeOnly: true, maxHours: 24 });
         const top3 = search.matches.slice(0, 3);
         Visualizer.logEvent({
-          source: "preview", actor: "bountymesh_concierge -> website_search_opportunities", kind: "action.read", status: "ok",
+          source: "preview",
+          actor: "bountymesh_concierge -> website_search_opportunities",
+          kind: "action.read",
+          status: "ok",
           summary: `Found ${search.count} zero-fee opportunities <=24h. Top EV/hr: ${top3[0].title} (${top3[0].evPerHourDisplay}).`,
         });
         pushLine("1. CONCIERGE", `Called website_search_opportunities(zeroFeeOnly=true, maxHours=24) -> ${search.count} matches. Top EV/hr: ${top3[0].title} (${top3[0].evPerHourDisplay}).`);
         await sleep(650);
 
         Visualizer.pulseNode("roi_strategist", 2400);
-        const roi = App.page.evaluateRoi(["oaw-challenge-2027", "webmcp-bridge-bounty", "consent-ux-a11y-microgrant"], 18);
+        const pickIds = ["oaw-challenge-2027", "webmcp-bridge-bounty", "consent-ux-a11y-microgrant"];
+        const roi = App.page.evaluateRoi(pickIds, 18);
         Visualizer.logEvent({
-          source: "preview", actor: "roi_strategist -> website_evaluate_roi", kind: "action.read", status: "ok",
+          source: "preview",
+          actor: "roi_strategist -> website_evaluate_roi",
+          kind: "action.read",
+          status: "ok",
           summary: `3-item portfolio: ${roi.totalEffortHours}h, EV ${roi.totalExpectedValueDisplay} (${roi.blendedEvPerHourDisplay}), feasible=${roi.feasible}.`,
         });
         pushLine("2. ROI STRATEGIST", `Called website_evaluate_roi(3 items, 18h/wk) -> Total EV ${roi.totalExpectedValueDisplay}, blended ${roi.blendedEvPerHourDisplay}, total ${roi.totalEffortHours}h (${roi.feasible ? "Feasible" : "Tight deadline"}).`);
@@ -250,7 +295,8 @@ export class Visualizer {
         Visualizer.pulseNode("local_actions", 2000);
         let addedCount = 0;
         for (const id of ["oaw-challenge-2027", "webmcp-bridge-bounty"]) {
-          if (App.page.addToShortlist(id).ok) addedCount += 1;
+          const added = App.page.addToShortlist(id);
+          if (added.ok) addedCount += 1;
         }
         const snap = App.page.getState().shortlist;
         pushLine("3. SHORTLIST WRITE", `Updated visible shortlist via website_add_to_shortlist (${addedCount} added, now ${snap.count} items at v${snap.version}, EV ${snap.totalExpectedValueDisplay}).`);
@@ -258,15 +304,24 @@ export class Visualizer {
 
         Visualizer.pulseNode("peer_deadline_desk", 2200);
         Visualizer.logEvent({
-          source: "preview", actor: "bountymesh_concierge -> consent_gate", kind: "peer.consent_preview", status: "gated",
+          source: "preview",
+          actor: "bountymesh_concierge -> consent_gate",
+          kind: "peer.consent_preview",
+          status: "gated",
           summary: "Cross-origin hop to https://deadline-desk-agent.pages.dev paused behind Visitor Consent Card (credentials omitted, sly_data blocked).",
         });
         pushLine("4. CONSENT GATE", "Federation to Deadline Desk (deadline-desk-agent.pages.dev) is gated by Visitor Consent Card (<140-char request, zero BYOK key, zero sly_data). Open the Peer Inspector tab to test live cross-origin inspection.");
         await sleep(650);
 
         Visualizer.pulseNode("submission_auditor", 2400);
-        const preview = App.page.checkLockPlan({ builderName: "Demo Builder", weeklyHours: 18, expectedVersion: snap.version });
-        const sealHint = preview.ok ? sha256Hex(JSON.stringify({ builder: "Demo Builder", version: snap.version, ev: snap.totalExpectedValueUsd })).slice(0, 16) : "n/a";
+        const preview = App.page.checkLockPlan({
+          builderName: "Demo Builder",
+          weeklyHours: 18,
+          expectedVersion: snap.version,
+        });
+        const sealHint = preview.ok
+          ? sha256Hex(JSON.stringify({ builder: "Demo Builder", version: snap.version, ev: snap.totalExpectedValueUsd })).slice(0, 16)
+          : "n/a";
         pushLine("5. AUDITOR GATE", `submission_auditor verified shortlist v${snap.version} (seal preview ${sealHint}…). Irreversible locking NEVER auto-executes — use the Lock Plan form or connect an Otari/OpenRouter key below to trigger the live confirmation dialog!`);
       } finally {
         Visualizer.simRunning = false;
@@ -279,18 +334,25 @@ export class Visualizer {
     const item = {
       seq: Visualizer.traceEvents.length + 1,
       time: new Date().toISOString().slice(11, 19),
-      source: entry.source || "page", actor: entry.actor || "system",
-      kind: entry.kind || "event", status: entry.status || "ok", summary: entry.summary || "",
+      source: entry.source || "page",
+      actor: entry.actor || "system",
+      kind: entry.kind || "event",
+      status: entry.status || "ok",
+      summary: entry.summary || "",
     };
     Visualizer.traceEvents.unshift(item);
-    if (Visualizer.traceEvents.length > 80) Visualizer.traceEvents.length = 80;
+    if (Visualizer.traceEvents.length > 80) {
+      Visualizer.traceEvents.length = 80;
+    }
     Visualizer.renderTraceTable();
   }
 
   static renderTraceTable() {
     const tbody = document.getElementById("trace-log-body");
     const countEl = document.getElementById("trace-count");
-    if (countEl) countEl.textContent = `${Visualizer.traceEvents.length} events`;
+    if (countEl) {
+      countEl.textContent = `${Visualizer.traceEvents.length} events`;
+    }
     if (!tbody) return;
     if (Visualizer.traceEvents.length === 0) {
       const tr = document.createElement("tr");
@@ -319,6 +381,7 @@ export class Visualizer {
     const clearBtn = document.getElementById("trace-clear-btn");
     const exportBtn = document.getElementById("trace-export-btn");
     const exportPre = document.getElementById("trace-export-preview");
+
     clearBtn?.addEventListener("click", () => {
       Visualizer.traceEvents = [];
       Visualizer.renderTraceTable();
@@ -326,18 +389,27 @@ export class Visualizer {
     });
     exportBtn?.addEventListener("click", () => {
       const payload = JSON.stringify({
-        schema: "bountymesh.trace.v1", exportedAt: new Date().toISOString(),
+        schema: "bountymesh.trace.v1",
+        exportedAt: new Date().toISOString(),
         note: "Sanitized browser trace. No BYOK keys or private sly_data values are included.",
         events: Visualizer.traceEvents.slice().reverse(),
       }, null, 2);
-      if (exportPre) { exportPre.textContent = payload; exportPre.hidden = false; }
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(payload).catch(() => {});
+      if (exportPre) {
+        exportPre.textContent = payload;
+        exportPre.hidden = false;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).catch(() => {});
+      }
     });
     Visualizer.renderTraceTable();
   }
 
   static initManifestInspector() {
-    document.getElementById("manifest-refresh-btn")?.addEventListener("click", () => void Visualizer.loadSelfAudit());
+    const refreshBtn = document.getElementById("manifest-refresh-btn");
+    refreshBtn?.addEventListener("click", () => {
+      void Visualizer.loadSelfAudit();
+    });
   }
 
   static async loadSelfAudit() {
@@ -353,11 +425,20 @@ export class Visualizer {
         fetch("./links.json", { credentials: "omit" }),
         fetch("./bridge/agent-manifest.json", { credentials: "omit" }),
       ]);
-      const [mText, nText, lText, bText] = await Promise.all([mRes.text(), nRes.text(), lRes.text(), bRes.text()]);
+      const [mText, nText, lText, bText] = await Promise.all([
+        mRes.text(),
+        nRes.text(),
+        lRes.text(),
+        bRes.text(),
+      ]);
       const manifest = JSON.parse(mText);
       const network = JSON.parse(nText);
       const bridge = JSON.parse(bText);
-      if (hashEl) hashEl.textContent = `Artifact SHA-256: ${sha256Hex(`${mText}\n${nText}`)}`;
+      const combinedHash = sha256Hex(`${mText}\n${nText}`);
+
+      if (hashEl) {
+        hashEl.textContent = `Artifact SHA-256: ${combinedHash}`;
+      }
 
       const agents = (network.tools || []).filter((t) => !t.toolbox && !t.class);
       const toolbox = (network.tools || []).filter((t) => Boolean(t.toolbox));
@@ -403,7 +484,9 @@ export class Visualizer {
         btn.type = "button";
         btn.className = "chip-btn";
         btn.textContent = preset.label;
-        btn.addEventListener("click", () => { urlInput.value = preset.url; });
+        btn.addEventListener("click", () => {
+          urlInput.value = preset.url;
+        });
         buttons.push(btn);
       }
       presetContainer.replaceChildren(...buttons);
@@ -416,20 +499,36 @@ export class Visualizer {
       try {
         resolved = new URL(raw, window.location.href);
       } catch (_err) {
-        if (resultEl) { resultEl.hidden = false; resultEl.textContent = "Invalid URL. Enter a valid https:// Open Agentic Website URL (or ./ for self-audit)."; }
+        if (resultEl) {
+          resultEl.hidden = false;
+          resultEl.textContent = "Invalid URL. Enter a valid https:// Open Agentic Website URL (or ./ for self-audit).";
+        }
         return;
       }
       if (!["http:", "https:"].includes(resolved.protocol)) {
-        if (resultEl) { resultEl.hidden = false; resultEl.textContent = "Only http:// or https:// URLs can be inspected."; }
+        if (resultEl) {
+          resultEl.hidden = false;
+          resultEl.textContent = "Only http:// or https:// URLs can be inspected.";
+        }
         return;
       }
-      Visualizer.pendingPeerUrl = resolved.href.endsWith("/") ? resolved.href : `${resolved.href}/`;
+      const base = resolved.href.endsWith("/") ? resolved.href : `${resolved.href}/`;
+      Visualizer.pendingPeerUrl = base;
       if (consentSummary) {
         consentSummary.textContent = `Destination origin: ${resolved.origin} · Public GET only (agent-manifest.json, .network.json, bridge/agent-manifest.json) · credentials: "omit" · Zero BYOK keys or sly_data transmitted.`;
       }
-      if (consentBox) consentBox.hidden = false;
+      if (consentBox) {
+        consentBox.hidden = false;
+        consentBox.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      }
+      if (declineBtn) {
+        declineBtn.focus();
+      }
       Visualizer.logEvent({
-        source: "peer-inspector", actor: "Consent Gate", kind: "consent.requested", status: "waiting",
+        source: "peer-inspector",
+        actor: "Consent Gate",
+        kind: "consent.requested",
+        status: "waiting",
         summary: `Awaiting visitor approval before fetching public artifacts from ${resolved.origin}.`,
       });
     });
@@ -438,9 +537,15 @@ export class Visualizer {
       const declined = Visualizer.pendingPeerUrl;
       Visualizer.pendingPeerUrl = null;
       if (consentBox) consentBox.hidden = true;
-      if (resultEl) { resultEl.hidden = false; resultEl.textContent = "Cross-origin inspection declined by visitor. Zero network requests were sent."; }
+      if (resultEl) {
+        resultEl.hidden = false;
+        resultEl.textContent = "Cross-origin inspection declined by visitor. Zero network requests were sent.";
+      }
       Visualizer.logEvent({
-        source: "peer-inspector", actor: "Consent Gate", kind: "consent.declined", status: "cancelled",
+        source: "peer-inspector",
+        actor: "Consent Gate",
+        kind: "consent.declined",
+        status: "cancelled",
         summary: `Visitor declined contact with ${declined || "peer"}. Zero bytes sent.`,
       });
     });
@@ -455,23 +560,36 @@ export class Visualizer {
       resultEl.textContent = `Fetching public Open Agentic Web artifacts from ${base}…`;
       const origin = new URL(base).origin;
       try {
-        const mRes = await fetch(new URL("agent-manifest.json", base).href, { credentials: "omit", mode: "cors" });
-        if (!mRes.ok) throw new Error(`agent-manifest.json answered HTTP ${mRes.status}`);
+        const manifestUrl = new URL("agent-manifest.json", base).href;
+        const mRes = await fetch(manifestUrl, { credentials: "omit", mode: "cors" });
+        if (!mRes.ok) {
+          throw new Error(`agent-manifest.json answered HTTP ${mRes.status}`);
+        }
         const mText = await mRes.text();
         const manifest = JSON.parse(mText);
         const primary = manifest.networks?.[0];
-        if (!primary || !primary.hocon) throw new Error("Manifest is missing networks[0].hocon");
-        const nRes = await fetch(new URL(primary.hocon, base).href, { credentials: "omit", mode: "cors" });
-        if (!nRes.ok) throw new Error(`Network file answered HTTP ${nRes.status}`);
+        if (!primary || !primary.hocon) {
+          throw new Error("Manifest is missing networks[0].hocon");
+        }
+        const netUrl = new URL(primary.hocon, base).href;
+        const nRes = await fetch(netUrl, { credentials: "omit", mode: "cors" });
+        if (!nRes.ok) {
+          throw new Error(`Network file answered HTTP ${nRes.status}`);
+        }
         const nText = await nRes.text();
         const network = JSON.parse(nText);
         const agents = (network.tools || []).filter((t) => !t.toolbox && !t.class);
         const fingerprint = sha256Hex(`${mText}\n${nText}`);
 
-        resultEl.textContent = JSON.stringify({
-          inspectedBase: base, origin, corsFetchSucceeded: true,
-          brand: manifest.brand || "(unnamed)", networkName: primary.name, frontAgent: primary.front_man,
-          agentCount: agents.length, agentNames: agents.map((a) => a.name),
+        const report = {
+          inspectedBase: base,
+          origin: origin,
+          corsFetchSucceeded: true,
+          brand: manifest.brand || "(unnamed)",
+          networkName: primary.name,
+          frontAgent: primary.front_man,
+          agentCount: agents.length,
+          agentNames: agents.map((a) => a.name),
           peerPolicyMode: manifest.peer_policy?.mode || "(unspecified)",
           allowedPeers: manifest.allowed_peers || [],
           defaultRouter: manifest.llm_router?.base_url || "(unspecified)",
@@ -479,14 +597,24 @@ export class Visualizer {
           actionBridgeDeclared: Boolean(manifest.actions?.bridge),
           artifactSha256: fingerprint,
           privacyGuarantee: "Fetched with credentials:'omit'; zero visitor keys or sly_data sent.",
-        }, null, 2);
+        };
+        resultEl.textContent = JSON.stringify(report, null, 2);
         Visualizer.logEvent({
-          source: "peer-inspector", actor: origin, kind: "peer.inspected", status: "ok",
+          source: "peer-inspector",
+          actor: origin,
+          kind: "peer.inspected",
+          status: "ok",
           summary: `Verified ${primary.name} (${agents.length} agents, SHA-256 ${fingerprint.slice(0, 12)}…).`,
         });
       } catch (err) {
         resultEl.textContent = `Inspection failed closed for ${base}: ${err.message}\n(If cross-origin, the target host must send Access-Control-Allow-Origin: * on agent-manifest.json and its .network.json file.)`;
-        Visualizer.logEvent({ source: "peer-inspector", actor: origin, kind: "peer.failed", status: "error", summary: err.message });
+        Visualizer.logEvent({
+          source: "peer-inspector",
+          actor: origin,
+          kind: "peer.failed",
+          status: "error",
+          summary: err.message,
+        });
       }
     });
   }
